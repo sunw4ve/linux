@@ -2,6 +2,8 @@
 #include <scx/common.bpf.h>
 #include "hint.h"
 
+#define DEBUG_RR 1
+
 char _license[] SEC("license") = "GPL";
 
 #define RR_DSQ 0 // ID of our shared FIFO queue
@@ -19,13 +21,17 @@ UEI_DEFINE(uei);
  */
 
 struct {
-       __uint(type, BPF_MAP_TYPE_ARRAY);
-       __uint(map_flags, BPF_F_MMAPABLE);
-       __uint(max_entries, NUM_SLOTS);
-       __type(key, __u32);
-       __type(value, struct hint);
-       __uint(pinning, LIBBPF_PIN_BY_NAME);
+	__uint(type, BPF_MAP_TYPE_ARRAY);
+	__uint(map_flags, BPF_F_MMAPABLE);
+	__uint(max_entries, NUM_SLOTS);
+	__type(key, __u32);
+	__type(value, struct hint);
+	__uint(pinning, LIBBPF_PIN_BY_NAME);
 } hint_slots SEC(".maps");
+
+// used for DEBUG_RR (printing milestone for week of 12/8)
+static u32 last_owner;
+static u32 last_value;
 
 s32 BPF_STRUCT_OPS(rr_select_cpu, struct task_struct *p,
                    s32 prev_cpu, u64 wake_flags)
@@ -50,6 +56,27 @@ void BPF_STRUCT_OPS(rr_enqueue, struct task_struct *p, u64 enq_flags)
 
     // this call right here is really the central policy line
     scx_bpf_dsq_insert(p, RR_DSQ, RR_SLICE_NS, 0);
+
+    if (DEBUG_RR) {
+        /*
+        * Debug read of hint_slots[0]: no indexing, no policy. Log only when the
+        * contents change so trace_pipe isn't flooded on every enqueue.
+        */
+        u32 key = 0;
+        struct hint *h = bpf_map_lookup_elem(&hint_slots, &key);
+
+        if (h) {
+            u32 owner = h->owner_tid;
+            u32 value = h->value;
+
+            // only print on updates to the slot
+            if (owner != last_owner || value != last_value) {
+                last_owner = owner;
+                last_value = value;
+                bpf_printk("rr: hint_slots[0] owner_tid=%u value=%u", owner, value);
+            }
+        }
+    }
 }
 
 /*
