@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0 */
 #include <scx/common.bpf.h>
+#include "hint.h"
 
 char _license[] SEC("license") = "GPL";
 
@@ -16,6 +17,16 @@ UEI_DEFINE(uei);
  * btw, BPF_STRUCT_OPS is a macro that defines a function that can be called from BPF programs.
  * aka it declares a BPF function as one of the callbacks in a kernel struct_ops table
  */
+
+struct {
+       __uint(type, BPF_MAP_TYPE_ARRAY);
+       __uint(map_flags, BPF_F_MMAPABLE);
+       __uint(max_entries, NUM_SLOTS);
+       __type(key, __u32);
+       __type(value, struct hint);
+       __uint(pinning, LIBBPF_PIN_BY_NAME);
+} hint_slots SEC(".maps");
+
 s32 BPF_STRUCT_OPS(rr_select_cpu, struct task_struct *p,
                    s32 prev_cpu, u64 wake_flags)
 {
